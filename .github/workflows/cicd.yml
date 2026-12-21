@@ -1,0 +1,110 @@
+name: Quantplux CI/CD
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  API_IMAGE: apstiyke72/quantplux-store-api
+  WEB_IMAGE: apstiyke72/quantplux-store-web
+
+jobs:
+  test-api:
+    name: Test REST API
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm install --package-lock-only
+      - run: npm ci
+      - run: npm test -w api
+
+  build-web:
+    name: Build React application
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm install --package-lock-only
+      - run: npm ci
+      - run: npm run build -w web
+
+  publish-images:
+    name: Publish Docker images
+    needs: [test-api, build-web]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: api/Dockerfile
+          push: true
+          tags: |
+            ${{ env.API_IMAGE }}:${{ github.sha }}
+            ${{ env.API_IMAGE }}:latest
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: web/Dockerfile
+          push: true
+          tags: |
+            ${{ env.WEB_IMAGE }}:${{ github.sha }}
+            ${{ env.WEB_IMAGE }}:latest
+
+  deploy-aws:
+    name: Deploy to AWS EC2
+    needs: publish-images
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.AWS_EC2_SSH_KEY }}
+          EC2_HOST: ${{ secrets.AWS_EC2_HOST }}
+          EC2_USER: ${{ secrets.AWS_EC2_USER }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host quantplux-ec2
+            HostName $EC2_HOST
+            User $EC2_USER
+            IdentityFile ~/.ssh/deploy_key
+            StrictHostKeyChecking yes
+          EOF
+      - name: Copy production compose file
+        run: |
+          ssh quantplux-ec2 'mkdir -p ~/quantplux'
+          scp docker-compose.prod.yml quantplux-ec2:~/quantplux/docker-compose.yml
+      - name: Configure app and deploy
+        env:
+          PROD_ENV: ${{ secrets.AWS_APP_ENV }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          printf '%s\n' "$PROD_ENV" > deploy.env
+          printf 'IMAGE_TAG=%s\n' "$IMAGE_TAG" >> deploy.env
+          scp deploy.env quantplux-ec2:~/quantplux/.env
+          rm -f deploy.env
+          ssh quantplux-ec2 'cd ~/quantplux && chmod 600 .env && docker compose pull && docker compose up -d --remove-orphans && docker image prune -f'

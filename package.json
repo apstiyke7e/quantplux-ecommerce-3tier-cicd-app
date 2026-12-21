@@ -1,0 +1,17 @@
+{
+  "name": "quantplux-ecommerce-3tier-cicd-app",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "api",
+    "web"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c cyan,magenta \"npm run dev -w api\" \"npm run dev -w web\"",
+    "build": "npm run build -w web",
+    "test": "npm test -w api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
