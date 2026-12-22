@@ -69,6 +69,8 @@ POSTGRES_PASSWORD=replace-with-a-long-url-safe-random-password
 WEB_PORT=80
 ```
 
+Paste only the variable lines into the secret value—without code fences or labels. Use `KEY=value` exactly, with no spaces around `=`.
+
 The deployment job uploads `docker-compose.prod.yml`, writes the secret environment file on the host, and updates the containers using the commit-SHA image tag. Prepare an Ubuntu 24.04 or Amazon Linux EC2 instance with Docker Engine and the Docker Compose v2 plugin installed. Allow inbound TCP 80 from intended visitors and SSH (TCP 22) only from trusted deployment IPs. The app listens on HTTP; configure TLS and a domain/reverse proxy before handling real customer traffic. Keep PostgreSQL private (it is not published to the host).
 
 ## Production considerations

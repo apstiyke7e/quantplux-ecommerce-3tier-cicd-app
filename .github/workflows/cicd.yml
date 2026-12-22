@@ -84,6 +84,35 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Validate AWS app environment
+        env:
+          PROD_ENV: ${{ secrets.AWS_APP_ENV }}
+        shell: bash
+        run: |
+          if [ -z "$PROD_ENV" ]; then
+            echo "::error::Configure AWS_APP_ENV as a multiline KEY=value repository secret."
+            exit 1
+          fi
+
+          line_number=0
+          has_password=false
+          while IFS= read -r line || [[ -n "$line" ]]; do
+            line_number=$((line_number + 1))
+            [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]] && continue
+            key="${line%%=*}"
+            if [[ "$line" != *=* || ! "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+              echo "::error::AWS_APP_ENV line $line_number is invalid. Use KEY=value with no spaces around '=' and no labels or code fences."
+              exit 1
+            fi
+            if [[ "$key" == "POSTGRES_PASSWORD" && -n "${line#*=}" ]]; then
+              has_password=true
+            fi
+          done <<< "$PROD_ENV"
+
+          if [[ "$has_password" != true ]]; then
+            echo "::error::AWS_APP_ENV must include a non-empty POSTGRES_PASSWORD=value."
+            exit 1
+          fi
       - name: Configure SSH
         env:
           SSH_PRIVATE_KEY: ${{ secrets.AWS_EC2_SSH_KEY }}
