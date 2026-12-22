@@ -65,7 +65,7 @@ Create those repositories under the Docker Hub account `apstiyke72` and make the
 ```dotenv
 POSTGRES_DB=quantplux
 POSTGRES_USER=quantplux
-POSTGRES_PASSWORD=replace-with-a-long-url-safe-random-password
+POSTGRES_PASSWORD=e4078b49afc2516682727c6bb9287237a66cd41b72640f63
 WEB_PORT=80
 ```
 
